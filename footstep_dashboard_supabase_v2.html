@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Footstep Energy Monitoring System</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg-deep:     #050c12;
+  --bg-panel:    #091520;
+  --bg-card:     rgba(10,30,48,0.82);
+  --border:      rgba(0,210,255,0.18);
+  --border-glow: rgba(0,210,255,0.55);
+  --accent:      #00d2ff;
+  --accent2:     #00ff99;
+  --accent3:     #ff6e2d;
+  --accent4:     #c97bff;
+  --accent5:     #ffd060;
+  --text-primary:#e8f6ff;
+  --text-muted:  #4a7a96;
+  --text-dim:    #2a4d62;
+  --danger:      #ff4060;
+  --success:     #00ff99;
+  --font-head:   'Orbitron', monospace;
+  --font-body:   'JetBrains Mono', monospace;
+}
+body {
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+body::before {
+  content: ''; position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(0,210,255,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,210,255,0.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+.page { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; padding: 20px 24px 40px; }
+
+/* ── SETUP BANNER ── */
+#setup-banner {
+  background: rgba(255,208,96,0.07);
+  border: 1px solid rgba(255,208,96,0.38);
+  border-radius: 14px; padding: 20px 24px;
+  margin-bottom: 20px;
+}
+#setup-banner.hidden { display: none; }
+.banner-title {
+  font-family: var(--font-head); font-size: 11px;
+  color: var(--accent5); letter-spacing: 0.16em;
+  text-transform: uppercase; margin-bottom: 14px;
+}
+.setup-steps {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px,1fr));
+  gap: 10px; margin-bottom: 16px;
+}
+.setup-step {
+  background: rgba(255,208,96,0.05); border: 1px solid rgba(255,208,96,0.14);
+  border-radius: 10px; padding: 11px 14px; font-size: 12px;
+  color: var(--text-muted); line-height: 1.75;
+}
+.setup-step b   { color: var(--accent5); font-weight: 500; }
+.setup-step code {
+  background: rgba(255,208,96,0.1); color: var(--accent5);
+  padding: 1px 5px; border-radius: 4px; font-size: 11px;
+}
+.config-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: center; }
+@media(max-width:640px){ .config-row { grid-template-columns: 1fr; } }
+.config-input {
+  background: rgba(0,0,0,0.4); border: 1px solid rgba(255,208,96,0.3);
+  border-radius: 8px; padding: 9px 13px; color: var(--text-primary);
+  font-family: var(--font-body); font-size: 11px; width: 100%; outline: none;
+}
+.config-input:focus { border-color: var(--accent5); }
+.config-input::placeholder { color: var(--text-dim); }
+.btn-connect {
+  background: rgba(255,208,96,0.12); border: 1px solid rgba(255,208,96,0.45);
+  border-radius: 8px; padding: 9px 20px; color: var(--accent5);
+  font-family: var(--font-head); font-size: 10px; letter-spacing: 0.12em;
+  cursor: pointer; white-space: nowrap; transition: background 0.2s;
+}
+.btn-connect:hover { background: rgba(255,208,96,0.22); }
+#banner-msg { font-size: 11px; margin-top: 10px; color: var(--text-muted); min-height: 16px; }
+
+/* ── WAITING OVERLAY (shown before DB connected) ── */
+#waiting-overlay {
+  background: rgba(5,12,18,0.92);
+  border: 1px solid rgba(0,210,255,0.18);
+  border-radius: 16px; padding: 48px 24px;
+  text-align: center; margin-bottom: 20px;
+}
+#waiting-overlay.hidden { display: none; }
+.waiting-icon { font-size: 36px; margin-bottom: 16px; opacity: 0.5; }
+.waiting-title {
+  font-family: var(--font-head); font-size: 14px; letter-spacing: 0.12em;
+  color: var(--text-muted); margin-bottom: 8px;
+}
+.waiting-sub { font-size: 11px; color: var(--text-dim); letter-spacing: 0.08em; }
+.waiting-dot { display: inline-block; animation: blink 1s step-start infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ── HEADER ── */
+.header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 20px 28px; background: var(--bg-card);
+  border: 1px solid var(--border); border-radius: 16px;
+  margin-bottom: 20px; backdrop-filter: blur(16px);
+  position: relative; overflow: hidden;
+}
+.header::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent);
+}
+.header-left { display: flex; align-items: center; gap: 16px; }
+.logo-icon {
+  width: 48px; height: 48px;
+  background: linear-gradient(135deg, rgba(0,210,255,0.2), rgba(0,255,153,0.15));
+  border: 1px solid var(--border-glow); border-radius: 12px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.logo-icon svg { width: 26px; height: 26px; }
+.header-title { font-family: var(--font-head); }
+.header-title h1 {
+  font-size: clamp(13px,2vw,18px); font-weight: 700;
+  letter-spacing: 0.08em; color: var(--accent);
+  text-shadow: 0 0 20px rgba(0,210,255,0.4); line-height: 1.2;
+}
+.header-title p { font-size: 10px; color: var(--text-muted); letter-spacing: 0.18em; text-transform: uppercase; margin-top: 3px; }
+.header-right { text-align: right; }
+#clock-time {
+  font-family: var(--font-head); font-size: clamp(20px,3vw,32px); font-weight: 700;
+  color: var(--accent2); text-shadow: 0 0 20px rgba(0,255,153,0.4);
+  letter-spacing: 0.06em; line-height: 1;
+}
+#clock-date { font-size: 11px; color: var(--text-muted); letter-spacing: 0.14em; margin-top: 4px; text-transform: uppercase; }
+
+/* ── STATUS BAR ── */
+.status-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  padding: 8px 16px; background: rgba(0,210,255,0.04);
+  border: 1px solid var(--border); border-radius: 8px;
+  margin-bottom: 20px; font-size: 11px; letter-spacing: 0.1em;
+}
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); display: inline-block; position: relative; }
+.status-dot.active { background: var(--success); box-shadow: 0 0 8px var(--success); }
+.status-dot.active::after {
+  content: ''; position: absolute; inset: -3px; border-radius: 50%;
+  background: rgba(0,255,153,0.3); animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{transform:scale(1);opacity:.8} 50%{transform:scale(1.8);opacity:0} }
+.status-label { color: var(--text-muted); }
+.status-value { color: var(--text-primary); font-weight: 500; }
+.sdiv { width: 1px; height: 14px; background: var(--border); }
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10px; padding: 3px 10px; border-radius: 20px; letter-spacing: 0.1em;
+}
+.badge.ok   { background: rgba(0,255,153,0.08);  border: 1px solid rgba(0,255,153,0.3);  color: var(--success); }
+.badge.err  { background: rgba(255,64,96,0.08);   border: 1px solid rgba(255,64,96,0.3);  color: var(--danger); }
+.badge.idle { background: rgba(255,208,96,0.08);  border: 1px solid rgba(255,208,96,0.3); color: var(--accent5); }
+.badge.cfg  { background: rgba(0,210,255,0.08);   border: 1px solid rgba(0,210,255,0.3);  color: var(--accent); cursor:pointer; }
+
+/* ── CARDS ── */
+.cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 16px; margin-bottom: 24px; }
+.metric-card {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px;
+  padding: 22px 24px; backdrop-filter: blur(12px); position: relative; overflow: hidden;
+  transition: border-color .3s, transform .2s;
+}
+.metric-card:hover { border-color: var(--border-glow); transform: translateY(-2px); }
+.metric-card::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ca, var(--accent)), transparent);
+}
+.metric-card::after {
+  content: ''; position: absolute; bottom: -40px; right: -40px;
+  width: 120px; height: 120px; border-radius: 50%;
+  background: radial-gradient(circle, var(--cg, rgba(0,210,255,0.08)), transparent 70%);
+  pointer-events: none;
+}
+.card-v { --ca:var(--accent);  --cg:rgba(0,210,255,0.1); }
+.card-a { --ca:var(--accent2); --cg:rgba(0,255,153,0.1); }
+.card-p { --ca:var(--accent3); --cg:rgba(255,110,45,0.1); }
+.card-e { --ca:var(--accent4); --cg:rgba(201,123,255,0.1); }
+.card-label { font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:var(--text-muted); margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+.card-icon  { width:28px; height:28px; border-radius:7px; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,0.05); border:1px solid var(--border); }
+.card-icon svg { width:14px; height:14px; }
+.card-value-row { display:flex; align-items:baseline; gap:6px; margin-bottom:6px; }
+.card-value {
+  font-family:var(--font-head); font-size:clamp(28px,4vw,40px);
+  font-weight:700; color:var(--text-primary); line-height:1; transition:color .3s;
+}
+/* dimmed state when no real data */
+.card-value.no-data { color: var(--text-dim); }
+.card-unit  { font-family:var(--font-head); font-size:14px; color:var(--text-muted); }
+.card-subtext { font-size:10px; color:var(--text-muted); margin-top:6px; }
+.card-bar-wrap { height:3px; background:rgba(255,255,255,0.06); border-radius:2px; overflow:hidden; margin-top:12px; }
+.card-bar { height:100%; border-radius:2px; transition:width .6s cubic-bezier(.4,0,.2,1); width:0%; }
+
+/* ── BOTTOM GRID ── */
+.bottom-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+@media(max-width:900px){ .bottom-grid { grid-template-columns:1fr; } }
+
+/* ── PANEL ── */
+.panel {
+  background:var(--bg-card); border:1px solid var(--border); border-radius:16px;
+  padding:20px 22px; backdrop-filter:blur(12px); position:relative; overflow:hidden;
+}
+.panel::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:1px;
+  background:linear-gradient(90deg,transparent,rgba(0,210,255,0.3),transparent);
+}
+.panel-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+.panel-title  { font-family:var(--font-head); font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:var(--accent); }
+.panel-badge  { font-size:10px; padding:3px 10px; background:rgba(0,210,255,0.06); border:1px solid rgba(0,210,255,0.2); border-radius:20px; color:var(--text-muted); }
+
+/* ── DB STATS ── */
+.db-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+.db-stat  { background:rgba(0,255,153,0.04); border:1px solid rgba(0,255,153,0.12); border-radius:9px; padding:10px 13px; text-align:center; }
+.db-stat-val { font-family:var(--font-head); font-size:18px; font-weight:700; color:var(--accent2); line-height:1; }
+.db-stat-lbl { font-size:9px; letter-spacing:.12em; color:var(--text-dim); text-transform:uppercase; margin-top:4px; }
+
+/* ── CHART ── */
+.chart-legend { display:flex; gap:16px; font-size:11px; }
+.legend-item  { display:flex; align-items:center; gap:6px; color:var(--text-muted); }
+.legend-dot   { width:10px; height:3px; border-radius:2px; }
+.chart-wrap   { position:relative; height:220px; margin-top:10px; }
+
+/* ── TABLE ── */
+.history-table-wrap { overflow-y:auto; max-height:270px; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+.history-table-wrap::-webkit-scrollbar { width:4px; }
+.history-table-wrap::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+thead th {
+  font-family:var(--font-head); font-size:9px; letter-spacing:.18em; text-transform:uppercase;
+  color:var(--text-dim); padding:8px 10px; text-align:right; border-bottom:1px solid var(--border);
+  position:sticky; top:0; background:var(--bg-panel);
+}
+thead th:first-child { text-align:left; }
+tbody tr { border-bottom:1px solid rgba(0,210,255,0.05); transition:background .15s; }
+tbody tr:hover { background:rgba(0,210,255,0.04); }
+tbody tr.new-row { animation:rowIn .35s ease; }
+@keyframes rowIn { from{opacity:0;transform:translateX(-8px);background:rgba(0,255,153,0.08)} to{opacity:1;transform:none;background:transparent} }
+td { padding:7px 10px; text-align:right; color:var(--text-muted); }
+td:first-child { text-align:left; color:var(--text-dim); }
+td.td-v { color:var(--accent); }
+td.td-a { color:var(--accent2); }
+td.td-w { color:var(--accent3); }
+.empty-row td { text-align:center; padding:32px; color:var(--text-dim); font-style:italic; }
+
+/* ── ANIMATIONS ── */
+.scan-line {
+  position:fixed; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg,transparent,var(--accent),transparent);
+  opacity:.14; animation:scan 8s linear infinite; pointer-events:none; z-index:999;
+}
+@keyframes scan { from{top:0} to{top:100%} }
+@keyframes valueFlash { 0%{color:var(--accent2);text-shadow:0 0 18px var(--accent2)} 100%{color:var(--text-primary);text-shadow:none} }
+.value-updated { animation:valueFlash .5s ease forwards; }
+
+/* ── FOOTER ── */
+.footer { text-align:center; margin-top:24px; font-size:10px; color:var(--text-dim); letter-spacing:.12em; }
+
+/* ── RESPONSIVE ── */
+@media(max-width:600px) {
+  .header { flex-direction:column; gap:12px; text-align:center; }
+  .header-right { text-align:center; }
+  .cards-grid { grid-template-columns:1fr 1fr; }
+  .page { padding:14px 14px 28px; }
+}
+@media(max-width:380px) { .cards-grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="scan-line"></div>
+<div class="page">
+
+  <!-- ══ SUPABASE SETUP BANNER ══ -->
+  <div id="setup-banner">
+    <div class="banner-title">⚡ Supabase Setup — Connect your database to start seeing real data</div>
+    <div class="setup-steps">
+      <div class="setup-step">
+        <b>Step 1 — Create project</b><br>
+        Go to <code>supabase.com</code> → New project → copy your <code>Project URL</code> and <code>anon public key</code> from Settings → API
+      </div>
+      <div class="setup-step">
+        <b>Step 2 — Create table</b><br>
+        Table Editor → New table → name: <code>sensor_readings</code><br>
+        Disable Row Level Security for now
+      </div>
+      <div class="setup-step">
+        <b>Step 3 — Add columns</b><br>
+        <code>voltage</code> float8 &nbsp;<code>current</code> float8<br>
+        <code>power</code> float8 &nbsp;<code>energy_wh</code> float8<br>
+        (<code>id</code> and <code>created_at</code> are automatic)
+      </div>
+      <div class="setup-step">
+        <b>Step 4 — ESP32 sends data</b><br>
+        Your ESP32 POSTs JSON to Supabase REST. The dashboard reads the latest row every second — no fake data ever shown.
+      </div>
+    </div>
+    <div class="config-row">
+      <input class="config-input" id="inp-url" type="text" placeholder="https://xyzabcdef.supabase.co" />
+      <input class="config-input" id="inp-key" type="text" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." />
+      <button class="btn-connect" onclick="connectSupabase()">Connect DB</button>
+    </div>
+    <div id="banner-msg">Paste your Project URL and anon key above, then click Connect DB.</div>
+  </div>
+
+  <!-- ══ WAITING OVERLAY — visible until DB connected ══ -->
+  <div id="waiting-overlay">
+    <div class="waiting-icon">
+      <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="24" cy="24" r="20" stroke="rgba(0,210,255,0.2)" stroke-width="2"/>
+        <path d="M24 8 A16 16 0 0 1 40 24" stroke="#00d2ff" stroke-width="2" stroke-linecap="round">
+          <animateTransform attributeName="transform" type="rotate" from="0 24 24" to="360 24 24" dur="1.2s" repeatCount="indefinite"/>
+        </path>
+      </svg>
+    </div>
+    <div class="waiting-title">Waiting for database connection<span class="waiting-dot">...</span></div>
+    <div class="waiting-sub">Configure Supabase above — all cards will show real data only</div>
+  </div>
+
+  <!-- ══ MAIN DASHBOARD (hidden until connected) ══ -->
+  <div id="main-dashboard" style="display:none;">
+
+    <!-- HEADER -->
+    <header class="header">
+      <div class="header-left">
+        <div class="logo-icon">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M13 2L4.09 12.11a1 1 0 0 0 .91 1.64L11 13l-2 9 8.91-10.11A1 1 0 0 0 17 10.25L11 11l2-9z" fill="#00d2ff" opacity=".9"/></svg>
+        </div>
+        <div class="header-title">
+          <h1>FOOTSTEP ENERGY MONITORING</h1>
+          <p>ESP32 · Supabase · Real-Time IoT Dashboard · v3.1</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <div id="clock-time">--:--:--</div>
+        <div id="clock-date">Loading...</div>
+      </div>
+    </header>
+
+    <!-- STATUS BAR -->
+    <div class="status-bar">
+      <span class="status-dot" id="gen-dot"></span>
+      <span class="status-label">Generator:</span>
+      <span class="status-value" id="gen-status">WAITING</span>
+      <span class="sdiv"></span>
+      <span class="status-label">Database:</span>
+      <span class="badge ok" id="db-badge">● SUPABASE LIVE</span>
+      <span class="sdiv"></span>
+      <span class="status-label">Last row ID:</span>
+      <span class="status-value" id="last-row-id">—</span>
+      <span class="sdiv"></span>
+      <span class="status-label">Last update:</span>
+      <span class="status-value" id="last-update-time">—</span>
+      <span class="sdiv"></span>
+      <span class="status-label">Total rows:</span>
+      <span class="status-value" id="total-rows">—</span>
+      <span class="sdiv"></span>
+      <span class="status-label">Session:</span>
+      <span class="status-value" id="session-time">0s</span>
+    </div>
+
+    <!-- METRIC CARDS -->
+    <div class="cards-grid">
+
+      <div class="metric-card card-v">
+        <div class="card-label">
+          <div class="card-icon"><svg viewBox="0 0 16 16" fill="none"><path d="M9 2L4 9h4l-1 5 5-7H8l1-5z" fill="#00d2ff"/></svg></div>
+          Voltage
+        </div>
+        <div class="card-value-row">
+          <span class="card-value no-data" id="val-voltage">—</span>
+          <span class="card-unit" id="unit-voltage"></span>
+        </div>
+        <div class="card-subtext" id="sub-voltage">Waiting for data from database</div>
+        <div class="card-bar-wrap"><div class="card-bar" id="bar-voltage" style="background:#00d2ff;box-shadow:0 0 6px #00d2ff"></div></div>
+      </div>
+
+      <div class="metric-card card-a">
+        <div class="card-label">
+          <div class="card-icon"><svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5" stroke="#00ff99" stroke-width="1.4"/><path d="M8 5v3l2 2" stroke="#00ff99" stroke-width="1.2" stroke-linecap="round"/></svg></div>
+          Current
+        </div>
+        <div class="card-value-row">
+          <span class="card-value no-data" id="val-current">—</span>
+          <span class="card-unit" id="unit-current"></span>
+        </div>
+        <div class="card-subtext" id="sub-current">Waiting for data from database</div>
+        <div class="card-bar-wrap"><div class="card-bar" id="bar-current" style="background:#00ff99;box-shadow:0 0 6px #00ff99"></div></div>
+      </div>
+
+      <div class="metric-card card-p">
+        <div class="card-label">
+          <div class="card-icon"><svg viewBox="0 0 16 16" fill="none"><path d="M8 2v4M5 4.5L3 7h4l-3 5 6-6H7l3-4.5H5z" stroke="#ff6e2d" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+          Power
+        </div>
+        <div class="card-value-row">
+          <span class="card-value no-data" id="val-power">—</span>
+          <span class="card-unit" id="unit-power"></span>
+        </div>
+        <div class="card-subtext" id="sub-power">Calculated: P = V × I</div>
+        <div class="card-bar-wrap"><div class="card-bar" id="bar-power" style="background:#ff6e2d;box-shadow:0 0 6px #ff6e2d"></div></div>
+      </div>
+
+      <div class="metric-card card-e">
+        <div class="card-label">
+          <div class="card-icon"><svg viewBox="0 0 16 16" fill="none"><path d="M3 8a5 5 0 1 0 10 0H3zM8 3v2M5 4l1 1.5M11 4l-1 1.5" stroke="#c97bff" stroke-width="1.2" stroke-linecap="round"/></svg></div>
+          Energy Generated
+        </div>
+        <div class="card-value-row">
+          <span class="card-value no-data" id="val-energy">—</span>
+          <span class="card-unit" id="unit-energy"></span>
+        </div>
+        <div class="card-subtext" id="sub-energy">Session total (Wh)</div>
+        <div class="card-bar-wrap"><div class="card-bar" id="bar-energy" style="background:#c97bff;box-shadow:0 0 6px #c97bff"></div></div>
+      </div>
+
+    </div>
+
+    <!-- BOTTOM GRID -->
+    <div class="bottom-grid">
+
+      <!-- LIVE GRAPH -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Live Graph — from database</span>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot" style="background:#00d2ff"></span>Voltage</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#00ff99;border-bottom:1px dashed #00ff99"></span>Current</span>
+            </div>
+            <span class="panel-badge" id="chart-count">0 pts</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="liveChart" role="img" aria-label="Real-time line chart of voltage and current values from Supabase database.">Database voltage and current readings over time.</canvas>
+        </div>
+      </div>
+
+      <!-- HISTORY TABLE -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">History — Supabase</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="panel-badge" id="row-count">0 rows</span>
+            <button onclick="refreshHistory()" style="font-size:10px;padding:3px 10px;cursor:pointer;background:rgba(0,255,153,0.08);border:1px solid rgba(0,255,153,0.25);color:var(--accent2);border-radius:20px;font-family:var(--font-body);letter-spacing:.08em;">↻ Refresh</button>
+          </div>
+        </div>
+
+        <!-- DB Stats -->
+        <div class="db-stats">
+          <div class="db-stat"><div class="db-stat-val" id="stat-total">—</div><div class="db-stat-lbl">Total Rows</div></div>
+          <div class="db-stat"><div class="db-stat-val" id="stat-avg-v">—</div><div class="db-stat-lbl">Avg Voltage</div></div>
+          <div class="db-stat"><div class="db-stat-val" id="stat-avg-p">—</div><div class="db-stat-lbl">Avg Power</div></div>
+        </div>
+
+        <div class="history-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Voltage (V)</th>
+                <th>Current (A)</th>
+                <th>Power (W)</th>
+              </tr>
+            </thead>
+            <tbody id="history-body">
+              <tr class="empty-row"><td colspan="4">No data yet — connect database above</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /bottom-grid -->
+
+  </div><!-- /main-dashboard -->
+
+  <div class="footer">
+    FOOTSTEP ENERGY MONITORING SYSTEM &nbsp;·&nbsp; ALL DATA FROM SUPABASE ONLY &nbsp;·&nbsp;
+    Polls latest row every 2 seconds &nbsp;·&nbsp; Zero simulated values
+  </div>
+
+</div><!-- /page -->
+
+<script>
+/* ════════════════════════════════════════════════════════
+   CONFIGURATION
+   All values shown are read directly from Supabase.
+   No simulation. No random data. Cards show — until
+   a real row exists in the database.
+════════════════════════════════════════════════════════ */
+const TABLE_NAME   = 'sensor_readings'; // must match your Supabase table name
+const POLL_MS      = 2000;              // how often to fetch latest row (ms)
+const MAX_CHART    = 40;                // max data points on chart
+const MAX_ROWS     = 100;               // max rows in history table
+
+/* ── STATE ── */
+let sbClient       = null;
+let sessionSeconds = 0;
+let totalEnergyWh  = 0;
+let lastRowId      = null;   // track last seen row id to detect new data
+let chartLabels    = [];
+let chartV         = [];
+let chartA         = [];
+let historyCount   = 0;
+
+/* ════════════════════════════════════════════════════════
+   CLOCK
+════════════════════════════════════════════════════════ */
+function updateClock() {
+  const n = new Date();
+  document.getElementById('clock-time').textContent = n.toLocaleTimeString('en-US', { hour12: false });
+  document.getElementById('clock-date').textContent =
+    n.toLocaleDateString('en-US', { weekday:'short', year:'numeric', month:'short', day:'numeric' }).toUpperCase();
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+setInterval(() => {
+  sessionSeconds++;
+  const h = Math.floor(sessionSeconds / 3600);
+  const m = Math.floor((sessionSeconds % 3600) / 60);
+  const s = sessionSeconds % 60;
+  const el = document.getElementById('session-time');
+  if (el) el.textContent = h > 0 ? `${h}h ${m}m ${s}s` : m > 0 ? `${m}m ${s}s` : `${s}s`;
+}, 1000);
+
+/* ════════════════════════════════════════════════════════
+   SUPABASE CONNECT
+════════════════════════════════════════════════════════ */
+async function connectSupabase() {
+  const url = document.getElementById('inp-url').value.trim();
+  const key = document.getElementById('inp-key').value.trim();
+  const msg = document.getElementById('banner-msg');
+
+  if (!url || !key) {
+    msg.style.color = '#ff4060';
+    msg.textContent = '✕ Both Project URL and anon key are required.';
+    return;
+  }
+  if (!url.startsWith('https://')) {
+    msg.style.color = '#ff4060';
+    msg.textContent = '✕ URL must start with https://';
+    return;
+  }
+
+  msg.style.color = 'var(--text-muted)';
+  msg.textContent = '⏳ Connecting to Supabase...';
+
+  try {
+    sbClient = supabase.createClient(url, key);
+
+    /* Test: count rows */
+    const { count, error } = await sbClient
+      .from(TABLE_NAME)
+      .select('*', { count: 'exact', head: true });
+
+    if (error) throw error;
+
+    /* Save credentials so they survive page refresh */
+    localStorage.setItem('sb_url', url);
+    localStorage.setItem('sb_key', key);
+
+    msg.style.color = 'var(--accent2)';
+    msg.textContent = `✓ Connected! Table "${TABLE_NAME}" has ${count ?? 0} existing rows.`;
+
+    /* Hide banner + overlay, show dashboard */
+    setTimeout(() => {
+      document.getElementById('setup-banner').classList.add('hidden');
+      document.getElementById('waiting-overlay').classList.add('hidden');
+      document.getElementById('main-dashboard').style.display = 'block';
+    }, 1200);
+
+    /* Load history and start polling */
+    await refreshHistory();
+    await refreshStats();
+    startPolling();
+
+  } catch (err) {
+    msg.style.color = '#ff4060';
+    msg.textContent = `✕ ${err.message || 'Connection failed. Check your URL and anon key.'}`;
+    sbClient = null;
+  }
+}
+
+/* Auto-restore saved credentials on page load */
+window.addEventListener('DOMContentLoaded', () => {
+  const savedUrl = localStorage.getItem('sb_url');
+  const savedKey = localStorage.getItem('sb_key');
+  if (savedUrl && savedKey) {
+    document.getElementById('inp-url').value = savedUrl;
+    document.getElementById('inp-key').value = savedKey;
+    document.getElementById('banner-msg').textContent =
+      '✓ Saved credentials loaded — click Connect DB to reconnect.';
+  }
+});
+
+/* ════════════════════════════════════════════════════════
+   CHART SETUP
+════════════════════════════════════════════════════════ */
+let liveChart;
+function initChart() {
+  const ctx = document.getElementById('liveChart').getContext('2d');
+  liveChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: chartLabels,
+      datasets: [
+        {
+          label: 'Voltage (V)', data: chartV,
+          borderColor: '#00d2ff', backgroundColor: 'rgba(0,210,255,0.07)',
+          borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.4, fill: true
+        },
+        {
+          label: 'Current (A)', data: chartA,
+          borderColor: '#00ff99', backgroundColor: 'rgba(0,255,153,0.05)',
+          borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.4, fill: true,
+          borderDash: [4, 3]
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(5,12,18,0.92)', borderColor: 'rgba(0,210,255,0.3)',
+          borderWidth: 1, titleColor: '#00d2ff', bodyColor: '#4a7a96', padding: 10,
+          callbacks: { label: c => `  ${c.dataset.label}: ${c.parsed.y.toFixed(3)}` }
+        }
+      },
+      scales: {
+        x: { ticks: { color:'#2a4d62', font:{size:10,family:'JetBrains Mono'}, maxRotation:0, autoSkip:true, maxTicksLimit:8 }, grid:{color:'rgba(0,210,255,0.04)'}, border:{color:'rgba(0,210,255,0.08)'} },
+        y: { ticks: { color:'#2a4d62', font:{size:10,family:'JetBrains Mono'} }, grid:{color:'rgba(0,210,255,0.04)'}, border:{color:'rgba(0,210,255,0.08)'} }
+      }
+    }
+  });
+}
+
+/* ════════════════════════════════════════════════════════
+   POLL LATEST ROW FROM SUPABASE
+   Reads the single most-recent row every POLL_MS ms.
+   If it's a new row (different id), updates the UI.
+   If no new data, UI stays unchanged — no fake values.
+════════════════════════════════════════════════════════ */
+function startPolling() {
+  initChart();
+  pollLatest(); // immediate first call
+  setInterval(pollLatest, POLL_MS);
+}
+
+async function pollLatest() {
+  if (!sbClient) return;
+  try {
+    const { data, error } = await sbClient
+      .from(TABLE_NAME)
+      .select('id, created_at, voltage, current, power, energy_wh')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .single();
+
+    if (error) {
+      /* PGRST116 = no rows yet */
+      if (error.code === 'PGRST116') {
+        setNoDataState();
+      } else {
+        throw error;
+      }
+      return;
+    }
+
+    /* Only update UI if this is a genuinely new row */
+    if (data.id === lastRowId) return;
+    lastRowId = data.id;
+
+    const voltage   = parseFloat(data.voltage)   || 0;
+    const current   = parseFloat(data.current)   || 0;
+    /* Use stored power if available, else calculate */
+    const power     = data.power != null ? parseFloat(data.power) : voltage * current;
+    const energyWh  = data.energy_wh != null ? parseFloat(data.energy_wh) : 0;
+    const ts        = new Date(data.created_at);
+
+    updateCards(voltage, current, power, energyWh, ts);
+    pushChart(voltage, current, ts);
+    prependTableRow(voltage, current, power, ts);
+
+    document.getElementById('last-row-id').textContent   = data.id;
+    document.getElementById('last-update-time').textContent = ts.toLocaleTimeString('en-US', { hour12: false });
+
+  } catch (err) {
+    console.warn('Poll error:', err.message);
+    document.getElementById('db-badge').className = 'badge err';
+    document.getElementById('db-badge').textContent = '✕ DB ERROR';
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   UPDATE CARDS — real data only
+════════════════════════════════════════════════════════ */
+function updateCards(voltage, current, power, energyWh, ts) {
+  /* Accumulate energy for session total */
+  totalEnergyWh += power / 3600;
+
+  /* Remove "no data" dim style */
+  ['val-voltage','val-current','val-power','val-energy'].forEach(id => {
+    const el = document.getElementById(id);
+    el.classList.remove('no-data');
+  });
+
+  document.getElementById('val-voltage').textContent = voltage.toFixed(3);
+  document.getElementById('val-current').textContent = current.toFixed(4);
+  document.getElementById('val-power').textContent   = power.toFixed(4);
+  document.getElementById('val-energy').textContent  = totalEnergyWh.toFixed(5);
+
+  document.getElementById('unit-voltage').textContent = 'V';
+  document.getElementById('unit-current').textContent = 'A';
+  document.getElementById('unit-power').textContent   = 'W';
+  document.getElementById('unit-energy').textContent  = 'Wh';
+
+  document.getElementById('sub-voltage').textContent = `Last: ${ts.toLocaleTimeString('en-US',{hour12:false})}`;
+  document.getElementById('sub-current').textContent = `Last: ${ts.toLocaleTimeString('en-US',{hour12:false})}`;
+
+  document.getElementById('bar-voltage').style.width = Math.min(100, (voltage / 5)   * 100) + '%';
+  document.getElementById('bar-current').style.width = Math.min(100, (current / 0.5) * 100) + '%';
+  document.getElementById('bar-power').style.width   = Math.min(100, (power / 2.5)   * 100) + '%';
+  document.getElementById('bar-energy').style.width  = Math.min(100, (totalEnergyWh / 1) * 100) + '%';
+
+  /* Flash animation on new data */
+  flashValue('val-voltage');
+
+  /* Generator status */
+  const active = voltage > 0.05;
+  document.getElementById('gen-dot').className      = 'status-dot' + (active ? ' active' : '');
+  document.getElementById('gen-status').textContent = active ? 'ACTIVE' : 'IDLE';
+  document.getElementById('gen-status').style.color = active ? 'var(--success)' : 'var(--text-muted)';
+}
+
+/* Called when table has no rows yet */
+function setNoDataState() {
+  ['val-voltage','val-current','val-power','val-energy'].forEach(id => {
+    const el = document.getElementById(id);
+    el.textContent = '—';
+    el.classList.add('no-data');
+  });
+  ['unit-voltage','unit-current','unit-power','unit-energy'].forEach(id => {
+    document.getElementById(id).textContent = '';
+  });
+  document.getElementById('gen-status').textContent = 'NO DATA';
+  document.getElementById('gen-status').style.color = 'var(--text-dim)';
+}
+
+/* ════════════════════════════════════════════════════════
+   CHART UPDATE
+════════════════════════════════════════════════════════ */
+function pushChart(voltage, current, ts) {
+  const label = ts.toLocaleTimeString('en-US', { hour12: false });
+  chartLabels.push(label);
+  chartV.push(+voltage.toFixed(3));
+  chartA.push(+current.toFixed(3));
+
+  if (chartLabels.length > MAX_CHART) {
+    chartLabels.shift(); chartV.shift(); chartA.shift();
+  }
+  liveChart.update('none');
+  document.getElementById('chart-count').textContent = chartLabels.length + ' pts';
+}
+
+/* ════════════════════════════════════════════════════════
+   HISTORY TABLE — prepend new row at top
+════════════════════════════════════════════════════════ */
+function prependTableRow(voltage, current, power, ts) {
+  const tbody  = document.getElementById('history-body');
+  const empty  = tbody.querySelector('.empty-row');
+  if (empty) empty.remove();
+
+  const time = ts.toLocaleTimeString('en-US', { hour12: false });
+  const tr   = document.createElement('tr');
+  tr.className = 'new-row';
+  tr.innerHTML = `
+    <td>${time}</td>
+    <td class="td-v">${voltage.toFixed(3)}</td>
+    <td class="td-a">${current.toFixed(4)}</td>
+    <td class="td-w">${power.toFixed(4)}</td>
+  `;
+  tbody.insertBefore(tr, tbody.firstChild);
+  historyCount++;
+  while (tbody.rows.length > MAX_ROWS) tbody.deleteRow(tbody.rows.length - 1);
+  document.getElementById('row-count').textContent = historyCount + ' rows';
+}
+
+/* ════════════════════════════════════════════════════════
+   REFRESH HISTORY — load last 100 rows from DB
+════════════════════════════════════════════════════════ */
+async function refreshHistory() {
+  if (!sbClient) return;
+  try {
+    const { data, error } = await sbClient
+      .from(TABLE_NAME)
+      .select('created_at, voltage, current, power')
+      .order('created_at', { ascending: false })
+      .limit(MAX_ROWS);
+
+    if (error) throw error;
+
+    const tbody = document.getElementById('history-body');
+    tbody.innerHTML = '';
+    historyCount = 0;
+
+    if (!data || data.length === 0) {
+      tbody.innerHTML = '<tr class="empty-row"><td colspan="4">No rows in database yet — waiting for ESP32 data</td></tr>';
+      return;
+    }
+
+    data.forEach(row => {
+      const ts  = new Date(row.created_at);
+      const v   = parseFloat(row.voltage) || 0;
+      const i   = parseFloat(row.current) || 0;
+      const p   = row.power != null ? parseFloat(row.power) : v * i;
+      const tr  = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${ts.toLocaleTimeString('en-US',{hour12:false})}</td>
+        <td class="td-v">${v.toFixed(3)}</td>
+        <td class="td-a">${i.toFixed(4)}</td>
+        <td class="td-w">${p.toFixed(4)}</td>
+      `;
+      tbody.appendChild(tr);
+      historyCount++;
+    });
+
+    document.getElementById('row-count').textContent = historyCount + ' rows';
+
+    /* Set lastRowId to most recent so we don't duplicate on first poll */
+    if (data[0]) {
+      const firstRes = await sbClient.from(TABLE_NAME)
+        .select('id').order('created_at',{ascending:false}).limit(1).single();
+      if (firstRes.data) lastRowId = firstRes.data.id;
+    }
+
+  } catch (err) {
+    console.warn('refreshHistory error:', err.message);
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   DB STATS
+════════════════════════════════════════════════════════ */
+async function refreshStats() {
+  if (!sbClient) return;
+  try {
+    const { data, count, error } = await sbClient
+      .from(TABLE_NAME)
+      .select('voltage, power', { count: 'exact' });
+
+    if (error || !data || data.length === 0) return;
+
+    const total  = count ?? data.length;
+    const avgV   = data.reduce((s, r) => s + (parseFloat(r.voltage) || 0), 0) / data.length;
+    const avgP   = data.reduce((s, r) => s + (parseFloat(r.power)   || 0), 0) / data.length;
+
+    document.getElementById('stat-total').textContent = total;
+    document.getElementById('stat-avg-v').textContent = avgV.toFixed(2) + 'V';
+    document.getElementById('stat-avg-p').textContent = avgP.toFixed(3) + 'W';
+    document.getElementById('total-rows').textContent = total;
+
+  } catch (err) {
+    console.warn('refreshStats error:', err.message);
+  }
+}
+
+/* ════════════════════════════════════════════════════════
+   HELPERS
+════════════════════════════════════════════════════════ */
+function flashValue(id) {
+  const el = document.getElementById(id);
+  el.classList.remove('value-updated');
+  void el.offsetWidth;
+  el.classList.add('value-updated');
+}
+</script>
+</body>
+</html>
